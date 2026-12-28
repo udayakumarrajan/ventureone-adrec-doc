@@ -8,16 +8,20 @@ What VentureOne recommends ADREC adopts when it builds these APIs, from building
 ## Approvals
 
 <AccordionGroup>
-  <Accordion title="Consider one approval per offering, not per batch (decision)">
-    Today an officer decides every batch of up to 100 investors separately, so an offering of 1,000 investors is 10 decisions. ADREC could instead approve an **offering's full allocation list once**, and let that approval authorise one transaction per batch. The verifier would then check that each batch transaction mints a part of the approved list, that the parts never overlap, and that together they never exceed it.
-
-    **Protects:** officer workload on large offerings. **Costs:** "one approval, one transaction" becomes "one approval, a bounded set of transactions", which the verifier must track. Until agreed, VentureOne files one request per batch.
+  <Accordion title="Approve a raise once, mint it in batches">
+    Done: an officer approves an **offering's full allocation list once**, and that approval authorises one transaction per batch. The verifier checks that each batch mints a part of the approved list and that no allocation is minted twice. An offering of 1,000 investors is one decision, not ten.
+  </Accordion>
+  <Accordion title="Issue the title register before the token">
+    Done: ADREC issues the register and every investor's deed, pending, as soon as an officer approves. The Title Token is deployed carrying the register's anchor and never needs a second, co-signed transaction to move it. Until the raise is minted and reconciled, every deed reads `pending`, so nobody can rely on one early.
   </Accordion>
   <Accordion title="Key every request by the approvalId ADREC issues">
-    `approvalId` identifies one decision about one set of allocations. A title-deed number does not: one deed carries many requests over its life (batches, re-filings after a rejection, secondary transfers, corrections). Keying by deed would let a signature be applied against the wrong decision. The deed is still checked on every request: it is part of the filing and of the verifier's checks.
+    `approvalId` identifies one decision about one set of allocations. A title-deed number does not: one deed carries many requests over its life (re-filings after a rejection, secondary transfers, corrections). Keying by deed would let a signature be applied against the wrong decision. The deed is still checked on every request: it is part of the filing and of the verifier's checks.
   </Accordion>
   <Accordion title="Accept VentureOne's reference for lost answers">
     Filing has no idempotency key. VentureOne sends its own `reference` with every filing and, after a timeout, looks the request up by `offeringId` + `reference` before filing again. Keep `reference` searchable so a lost answer never becomes a duplicate request.
+  </Accordion>
+  <Accordion title="Encrypt investor names in these APIs (decision)">
+    A raise's filing, its pending register and its tokenization all carry investors' names, so the [encryption rule](/introduction/security#when-to-encrypt) applies to them. VentureOne's regulator service exchanges them as plain JSON over TLS today. Agree the certificates, and turn encryption on before production.
   </Accordion>
   <Accordion title="Agree turnaround times and operating hours">
     VentureOne waits for the officer and never proceeds on its own; requests expire after 72 hours undecided. Agree a target turnaround and operating hours, so investors can be told when to expect their tokens.
@@ -51,13 +55,16 @@ What VentureOne recommends ADREC adopts when it builds these APIs, from building
     Enter units in the title register only from a transaction ADREC has read from its own node: it succeeded, the Title Safe executed the Safe transaction ADREC signed, and the Title Token minted exactly the approved allocations and moved nothing else. Never from the report's word alone.
   </Accordion>
   <Accordion title="Answer 'too early' rather than 'wrong'">
-    Right after mining, a node can lag a block behind. A transaction ADREC cannot see yet should answer `425` (`errorCode 1425`) so VentureOne reports it again, rather than a refusal that stops the raise.
+    Right after mining, a node can lag a block behind. A transaction ADREC cannot see yet, or whose block is not final, should answer `425` (`errorCode 1425`) so VentureOne reports it again, rather than a refusal that stops the raise.
+  </Accordion>
+  <Accordion title="Settle only on a final block">
+    Done: ADREC keeps the report and settles it itself once the block is final, so a chain reorganisation can never leave units in the register that are not on chain. VentureOne waits for the event; on Ethereum that takes minutes, so plan a large raise's closing time around one settlement per batch.
   </Accordion>
   <Accordion title="Expose the register for reconciliation">
     VentureOne compares every wallet across its own records, ADREC's register, and the Title and ARVA balances, at completion and nightly. A wallet that differs stops the raise for a person. This is also how a Title movement ADREC makes alone (key 1 + key 2) shows up on VentureOne's side.
   </Accordion>
-  <Accordion title="Settle secondary transfers and document anchoring the same way (decision)">
-    Settlement is built for primary issuances. Secondary transfers and document anchoring should settle on the same principle (ADREC reads the receipt itself, then updates the register) once their flows are agreed.
+  <Accordion title="Settle secondary transfers the same way (decision)">
+    Settlement is built for primary issuances and document anchoring. Secondary transfers should settle on the same principle (ADREC reads the receipt itself, then updates the register) once their flow is agreed, including how the seller's and buyer's deeds are replaced.
   </Accordion>
 </AccordionGroup>
 
@@ -65,6 +72,6 @@ What VentureOne recommends ADREC adopts when it builds these APIs, from building
 
 <AccordionGroup>
   <Accordion title="Size batches to the chain's gas limit">
-    One batch is one transaction. A Safe transaction carries at most 200 calls, so at most 198 investors per batch. The chain's per-transaction gas limit may be lower: Ethereum Sepolia caps a transaction at about 16.7M gas, and a two-investor batch used about 2.35M. VentureOne refuses an oversized batch before sending it and splits the offering into smaller batches; the batch size should be calibrated on the production chain.
+    One batch is one transaction, and each investor in it is a mint on both tokens. VentureOne batches 100 investors by default and never more than **120**: about what fits under its limit of 20 million gas per transaction on Arbitrum One. VentureOne simulates every transaction and refuses an oversized one before sending it. Calibrate the batch size on the production chain.
   </Accordion>
 </AccordionGroup>

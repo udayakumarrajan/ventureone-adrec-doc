@@ -1,0 +1,95 @@
+---
+title: "Cancel a signed transaction"
+description: "ADREC signs a do-nothing Safe transaction that uses up the nonce, so a transaction it already signed can never execute."
+---
+
+<Note>**TLS only.** Contract addresses and transaction hashes; no personal data.</Note>
+
+```http
+POST /v1/approvals/{approvalId}/cancellation
+POST /v1/approvals/{approvalId}/cancellation/settlement
+```
+
+A Safe transaction ADREC has signed stays valid on chain until something uses its nonce. If its batch failed to send, or the raise is being cancelled, it could still execute later. To rule that out, VentureOne asks ADREC to co-sign a transaction that does nothing at the **same nonce**, sends it, and reports it mined.
+
+<Steps>
+  <Step title="Ask for the signature">
+    Send the do-nothing transaction. While `state` is `SIGNING`, send the same body again to poll.
+  </Step>
+  <Step title="Send it">
+    VentureOne adds its own signature and sends the transaction. The nonce is used, so the earlier transaction is dead.
+  </Step>
+  <Step title="Report it mined">
+    ADREC checks it on its own node and returns the approval to `APPROVED`, free for a corrected batch or for [voiding the register](/endpoints/pending-register#void-the-register).
+  </Step>
+</Steps>
+
+## Request the signature
+
+**Partner token only, `approvals:write`.** Works after the minting window (`mintBy`) has closed.
+
+| Field | Type | Req. | Use |
+| --- | --- | --- | --- |
+| `safe` | address | **REQUIRED** | The Title Safe |
+| `safeTx` | object | **REQUIRED** | The do-nothing transaction, exactly as below |
+| `safeTxHash` | string | **REQUIRED** | Its hash. ADREC recomputes it and refuses a mismatch |
+
+`safeTx` must be: `to` the Title Safe itself, `value` `0`, `data` `0x`, `operation` `0`, every gas field `0`, `gasToken` and `refundReceiver` the zero address, and `nonce` that of the signed transaction.
+
+### Response
+
+| Field | Type | Req. | Use |
+| --- | --- | --- | --- |
+| `approvalId` / `safeTxHash` | string | **REQUIRED** | Echo the request |
+| `nonce` | int | **REQUIRED** | The Safe nonce it uses up |
+| `state` | enum | **REQUIRED** | `SIGNED`, or `SIGNING` while ADREC's custody works |
+| `signature` | string | — | Key 1's signature; `null` until `SIGNED` |
+
+`1409` when nothing is signed under the approval, the nonce is not the waiting one, or the transaction is anything but the one above.
+
+## Report it mined
+
+**Partner token only, `settlements:write`.** Body: `{ "txHash": "0x…" }`.
+
+| Check | Refuses when |
+| --- | --- |
+| `transaction_succeeded` | The receipt's status is not success |
+| `title_safe_executed_the_cancellation` | The Title Safe did not execute the cancellation ADREC signed |
+| `no_signed_transaction_executed` | A transaction ADREC signed for a batch executed instead. [Settle](/endpoints/approvals-settlement) that one |
+
+The answer is the [approval request](/endpoints/approvals-read#the-approval-request), `APPROVED` again. Reporting it twice changes nothing. As with a settlement, ADREC answers `425` until the block is final, and `Prefer: respond-async` turns that into `202`. See [Finality](/endpoints/approvals-settlement#finality).
+
+<RequestExample>
+```json Request the signature
+{
+  "safe": "0x8f2D0b6a1E5c4F37b9A1d2e3c4B5a6978F0e1D2c",
+  "safeTx": {
+    "to": "0x8f2D0b6a1E5c4F37b9A1d2e3c4B5a6978F0e1D2c",
+    "value": "0",
+    "data": "0x",
+    "operation": 0,
+    "safeTxGas": "0",
+    "baseGas": "0",
+    "gasPrice": "0",
+    "gasToken": "0x0000000000000000000000000000000000000000",
+    "refundReceiver": "0x0000000000000000000000000000000000000000",
+    "nonce": 1
+  },
+  "safeTxHash": "0x…"
+}
+```
+</RequestExample>
+
+<ResponseExample>
+```json Response
+{
+  "approvalId": "APR-EA0ACC036108",
+  "safeTxHash": "0x…",
+  "nonce": 1,
+  "state": "SIGNED",
+  "signature": "0x…",
+  "status": 1,
+  "errorCode": 0
+}
+```
+</ResponseExample>

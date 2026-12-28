@@ -6,6 +6,7 @@ description: "Every step of every approval request, per request or per offering,
 ```http
 GET /v1/approvals/{approvalId}/audit
 GET /v1/approvals/offerings/{offeringId}/audit?limit={limit}
+GET /v1/approval-audit/integrity
 ```
 
 **Officer token only.** ADREC's own record of every step: who did it, the state after it, and for checks, every check with its result. Oldest first. `limit` is 1–2,000 (default 500) on the offering form.
@@ -15,13 +16,20 @@ GET /v1/approvals/offerings/{offeringId}/audit?limit={limit}
 | `event` | Actor | When |
 | --- | --- | --- |
 | `filed` | Platform | A request was filed |
-| `approved` / `rejected` | Officer | The officer's decision, with `detail` = the reason |
+| `approved` / `rejected` | Officer | The officer's decision, with `detail` = the reason. `title-register` is the actor when ADREC approved its own register's anchoring |
+| `register_issued` | `title-register` | The pending title register and its deeds were issued |
+| `contracts_reported` | Platform | The deployed Title and ARVA Tokens were named |
+| `register_voided` | Platform, or `title-register` | The register was voided, with `detail` = the reason; by ADREC itself when the minting window closed |
 | `verified` | Platform | Every verifier check passed; signing requested from ADREC's custody |
 | `refused` | Platform | A verifier check failed; ADREC did not sign |
 | `signed` | `verifier` | Key 1's signature delivered |
 | `signing_failed` / `released` | `verifier` | Signing failed; the approval is free for a corrected transaction |
+| `replaced` | Platform | A signed transaction that never executed was replaced at the same Safe nonce |
+| `cancellation_signed` / `cancellation_refused` | Platform | ADREC signed, or refused to sign, a [cancellation](/endpoints/approvals-cancellation) |
+| `cancelled` | Platform | The cancellation was mined and checked; the approval is free again |
 | `settled` | Platform | The mined transaction passed every settlement check; units entered in the register |
 | `settlement_refused` | Platform | A settlement check failed; nothing registered |
+| `tokenized` | Platform | The property was recorded as tokenized and its register released |
 
 ## Entry
 
@@ -33,6 +41,10 @@ GET /v1/approvals/offerings/{offeringId}/audit?limit={limit}
 | `checks[]` | object[] | `{ name, passed, detail }` for `verified`, `refused`, `settled` and `settlement_refused` |
 | `detail` | string | The reason, or a summary |
 | `at` | datetime | When |
+
+## Integrity
+
+Every audit row is sealed to the one before it. `GET /v1/approval-audit/integrity` checks every seal and answers `{ intact, firstBrokenRow }`: `intact` is `false`, and `firstBrokenRow` names the first bad row, if any row was changed or removed.
 
 <ResponseExample>
 ```json Response

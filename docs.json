@@ -112,9 +112,13 @@
               "endpoints/approvals-file",
               "endpoints/approvals-read",
               "endpoints/approvals-decide",
+              "endpoints/pending-register",
               "endpoints/approvals-sign",
               "endpoints/approvals-settlement",
+              "endpoints/approvals-cancellation",
+              "endpoints/tokenization",
               "endpoints/title-register",
+              "endpoints/deed-verification",
               "endpoints/approvals-audit"
             ]
           },

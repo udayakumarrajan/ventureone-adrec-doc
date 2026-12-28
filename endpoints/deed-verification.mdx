@@ -1,0 +1,79 @@
+---
+title: "Deed verification"
+description: "The public check behind the QR code on an investor's title deed: whether ADREC issued it, and whether it is valid now."
+---
+
+<Note>**TLS only, no sign-in.** The holder's name is masked, because anyone holding the paper can open this.</Note>
+
+```http
+GET /title-deeds/{deedNumber}/verification
+```
+
+Every investor deed ADREC issues prints a QR code that opens this address. It needs no token, and it must keep working for as long as the deed exists, so its path is not versioned. The same answer is served at `/v1/title-deeds/{deedNumber}/verification`.
+
+## Response
+
+| Field | Type | Req. | Use |
+| --- | --- | --- | --- |
+| `deedNumber` | string | **REQUIRED** | Echoes the request |
+| `valid` | bool | **REQUIRED** | `true` only while `deedStatus` is `active` |
+| `deedStatus` | enum | **REQUIRED** | See below |
+| `plotId` / `propertyId` | int | **REQUIRED** | The property |
+| `registerNumber` | string | **REQUIRED** | The title register it is in |
+| `titleToken` | string | **REQUIRED** | The Title Token; empty until the register is released |
+| `approvalId` | string | **REQUIRED** | ADREC's approval the deed was issued under |
+| `units` / `totalUnits` | int | **REQUIRED** | The holder's units, and the register's, in whole tokens |
+| `sharePercent` | string | **REQUIRED** | Share of the property |
+| `ownerName` | string | **REQUIRED** | The holder's name, **masked** |
+| `sha256` | string | **REQUIRED** | SHA-256 of the deed PDF |
+| `merkleRoot` / `proof[]` / `anchor` | — | **REQUIRED** | Prove the deed is in the register the Title Token carries. `proof[]` is empty once a tokenized deed is no longer active. See [The Merkle root](/endpoints/pending-register#the-merkle-root) |
+| `issuedAt` | datetime | **REQUIRED** | When ADREC issued it |
+| `version` | int | **REQUIRED** | The deed's version, from 1 |
+| `supersedes` | string | — | The deed this one replaced, if any |
+| `endedAt` / `endReason` | — | — | When and why it stopped being valid |
+
+| `deedStatus` | Meaning |
+| --- | --- |
+| `pending` | Issued on approval; the raise is not minted and tokenized yet |
+| `active` | Valid |
+| `superseded` | Replaced by a newer deed |
+| `cancelled` | Ended without a replacement |
+| `void` | The raise ended before any token was minted; `endReason` says why |
+
+An unknown deed number answers `404`, `errorCode 1404`.
+
+## Check a paper deed
+
+1. Hash the PDF with SHA-256 and compare it with `sha256`.
+2. Combine that hash with `proof[]` and compare the result with `merkleRoot`.
+3. Read the Title Token's `documentUri()` on chain and compare it with `anchor`.
+
+<ResponseExample>
+```json Response
+{
+  "deedNumber": "AD-2026-0000101",
+  "valid": true,
+  "deedStatus": "active",
+  "plotId": 71744,
+  "propertyId": 71744001,
+  "registerNumber": "TR-2026-0000012",
+  "titleToken": "0x0D9eBb27bFCC6CfC7ae88f119B68DCD1977856CE",
+  "approvalId": "APR-EA0ACC036108",
+  "units": 50,
+  "totalUnits": 100,
+  "sharePercent": "50",
+  "ownerName": "S***** I******* O**",
+  "sha256": "77ab…10cd",
+  "merkleRoot": "c41d…7b90",
+  "proof": ["e90f…4c2b"],
+  "anchor": "adrec:title-deeds?plot=71744&property=71744001&register=TR-2026-0000012&root=c41d…7b90",
+  "issuedAt": "2026-12-16T20:46:10Z",
+  "version": 1,
+  "supersedes": null,
+  "endedAt": null,
+  "endReason": "",
+  "status": 1,
+  "errorCode": 0
+}
+```
+</ResponseExample>

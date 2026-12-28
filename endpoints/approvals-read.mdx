@@ -29,17 +29,21 @@ The list returns `{ approvals: [ … ] }` in the envelope.
 | `approvalType` | enum | See [Approval types](/introduction/dual-token#approval-types) |
 | `state` | enum | See [Request lifecycle](/introduction/dual-token#request-lifecycle) |
 | `propertyRef` / `offeringId` / `offeringName` | string | As filed |
-| `titleSafe` / `titleToken` | address | As filed, checksummed |
+| `titleSafe` / `titleToken` | address | As filed, checksummed. Register first, `titleToken` is empty until the [contracts are reported](/endpoints/pending-register#report-the-contracts) |
 | `reference` | string | VentureOne's reference, as filed |
 | `allocations[]` / `transfer` / `documents[]` | — | The payload, as filed; `units` are whole tokens |
 | `decimals` | int | The Title Token's decimals, as filed and checked |
 | `titleDeed` | object | The deed, as filed and checked |
+| `arvaTerms` | object | `arvaToken`, `sha256`, `anchor`: as filed, or as reported with the contracts |
+| `registerFirst` | bool | `true` when filed before any token existed |
+| `titleRegister` | object | The register ADREC issued, in the shape of `titleDeed`: `titleDeedNumber` is the register number and `sha256` its Merkle root. `null` until it is issued. The deeds are on [Pending title register](/endpoints/pending-register) |
+| `registerVoidReason` | string | Why the register was voided; empty otherwise |
 | `createdAt` / `expiresAt` | datetime | An undecided request cannot be approved after `expiresAt` |
-| `mintBy` | datetime | The minting window: every transaction under the approval must be signed before it (72 hours after the officer's decision today) |
+| `mintBy` | datetime | The minting window: every transaction under the approval must be signed before it (72 hours after the officer's decision today). A [cancellation](/endpoints/approvals-cancellation) is still signed after it |
 | `decidedBy` / `decidedAt` / `decisionReason` | — | The officer's decision |
 | `safeTxHash` | string | The Safe transaction in flight on this approval; set from `SIGNING` |
 | `batch[]` | object[] | The allocations the transaction in flight mints |
-| `batches[]` | object[] | Every transaction settled under this approval, oldest first: `safeTxHash`, `txHash`, `blockNumber`, `allocations[]`, `settledAt` |
+| `batches[]` | object[] | Every transaction settled under this approval, oldest first: `safeTxHash`, `txHash`, `blockNumber`, `blockHash`, `allocations[]`, `settledAt` |
 | `signature` | string | Key 1's signature; set when `SIGNED` |
 | `settlementTxHash` / `settlementBlock` / `settledAt` | — | The last mined transaction ADREC checked |
 
@@ -54,7 +58,7 @@ The list returns `{ approvals: [ … ] }` in the envelope.
   "offeringName": "Parkway Villa 12 — Dual-Token",
   "titleSafe": "0x8f2D0b6a1E5c4F37b9A1d2e3c4B5a6978F0e1D2c",
   "titleToken": "0x0D9eBb27bFCC6CfC7ae88f119B68DCD1977856CE",
-  "reference": "issuance:5c5cbc33-82c5-4ced-9b3c-fe07e3329497",
+  "reference": "filing:5c5cbc33-82c5-4ced-9b3c-fe07e3329497",
   "allocations": [
     { "wallet": "0xEf673Ba4452d3147a9B57C2BB1b186B27a63beB6", "units": 50 },
     { "wallet": "0x4DE592a755C2e007EaB8D10b715Ef5B94E16d0Ef", "units": 50 }
@@ -64,8 +68,15 @@ The list returns `{ approvals: [ … ] }` in the envelope.
   "decimals": 0,
   "titleDeed": { "plotId": 71744, "propertyId": 71744001, "titleDeedNumber": "AD-2024-071744",
                  "sha256": "9aa0a6bd…998c", "anchor": "adrec:title-deed?plot=71744&…" },
+  "arvaTerms": { "arvaToken": "0x3aB1F0c2D4e5968778695A4b3C2d1E0f9A8b7C6d", "sha256": "5f0c…e21a",
+                 "anchor": "adrec:arva-terms?title=0x0d9e…&…" },
+  "registerFirst": true,
+  "titleRegister": { "plotId": 71744, "propertyId": 71744001, "titleDeedNumber": "TR-2026-0000012",
+                     "sha256": "c41d…7b90", "anchor": "adrec:title-deeds?plot=71744&…" },
+  "registerVoidReason": "",
   "createdAt": "2026-10-16T20:45:35Z",
   "expiresAt": "2026-10-19T20:45:35Z",
+  "mintBy": "2026-10-19T20:45:54Z",
   "decidedBy": "officer-a",
   "decidedAt": "2026-10-16T20:45:54Z",
   "decisionReason": "Title deed and allocation register checked.",

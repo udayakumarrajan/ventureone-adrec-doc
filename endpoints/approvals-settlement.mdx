@@ -15,15 +15,38 @@ POST /v1/approvals/{approvalId}/settlement
 | --- | --- | --- | --- |
 | `txHash` | string | **REQUIRED** | The mined transaction, 32 bytes of hex |
 
+Send the header `Prefer: respond-async` to be answered at once instead of `425`. See below.
+
+## Finality
+
+ADREC settles a transaction only when its block is **final**, so a chain reorganisation can never undo a registered unit. In production that is the chain's `finalized` block; a test environment may accept an earlier one.
+
+ADREC keeps the first report. If the block is not final yet, ADREC's own worker settles it later, for up to 24 hours, whether or not VentureOne reports again.
+
+| VentureOne sent | Answer before the block is final |
+| --- | --- |
+| No `Prefer` header | `425`, `errorCode 1425` |
+| `Prefer: respond-async` | `202` with the approval request and `Preference-Applied: respond-async` |
+
+Either way the outcome also arrives as an [`approval.settled` or `approval.settlement_refused`](/endpoints/partner-webhooks#event-types) event.
+
 ## ADREC's checks
 
 | Check | Refuses when |
 | --- | --- |
-| `primary_issuance` | The request is not a `PRIMARY_ISSUANCE` (other types do not settle yet) |
+| `settlement_is_built` | The request is a `SECONDARY_TRANSFER`, which does not settle yet |
 | `transaction_succeeded` | The receipt's status is not success |
 | `title_safe_executed_the_signed_transaction` | The Title Safe did not emit exactly one `ExecutionSuccess` for the Safe transaction ADREC signed (or one it [replaced](/endpoints/approvals-sign) at the same nonce), or emitted an `ExecutionFailure` for it |
 | `minted_exactly_as_approved` | The Title Token's mints in this transaction differ, wallet by wallet, from the allocations ADREC signed it for: the batch, or the whole approval (`units × 10^decimals` base units each) |
 | `no_other_title_movements` | The Title Token moved anything besides those mints |
+| `arva_minted_as_title` | The ARVA Token's mints in this transaction differ from the Title Token's, wallet by wallet. Checked when the approval names `arvaTerms` |
+
+A `DOCUMENT_ANCHORING` request mints nothing, so two checks take the place of the last three:
+
+| Check | Refuses when |
+| --- | --- |
+| `document_uri_set_as_approved` | The Title Token's document URI was not set to the approved anchor |
+| `no_title_movements` | The Title Token moved any units |
 
 A failed check answers `1000` naming the check, is recorded as `settlement_refused` with every check, and leaves the request `SIGNED`. Nothing enters the register.
 
@@ -32,7 +55,7 @@ A failed check answers `1000` naming the check, is recorded as `settlement_refus
 | Situation | Answer | VentureOne |
 | --- | --- | --- |
 | The same transaction reported again | `200`, the request as it now is | Treats it as done; a lost answer is never a problem |
-| ADREC's node has no receipt yet | `425`, `errorCode 1425` | Reports again later; a node can lag a block behind |
+| ADREC's node has no receipt yet, or its block is not final | `425`, or `202` with `Prefer: respond-async` | Waits for the event, or reports again later |
 | A different transaction for a settled request | `409` | Stops for a person |
 | ADREC's node does not answer | `503` | Reports again later |
 
@@ -41,6 +64,11 @@ A failed check answers `1000` naming the check, is recorded as `settlement_refus
 The [approval request](/endpoints/approvals-read#the-approval-request) with `state: "SETTLED"`, `settlementTxHash`, `settlementBlock` and `settledAt`.
 
 <RequestExample>
+```http Headers
+Authorization: Bearer <access-token>
+Prefer: respond-async
+```
+
 ```json Request
 { "txHash": "0x…" }
 ```
