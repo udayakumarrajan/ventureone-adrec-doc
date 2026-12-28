@@ -1,30 +1,39 @@
 ---
 title: "File an approval request"
-description: "VentureOne asks ADREC to approve one Title Token movement: a batch of mints, a transfer, or document anchoring."
+description: "VentureOne asks ADREC to approve a whole raise, a transfer, or a change of the Title Token's document."
 ---
+
+<Note>🔒 **Encrypted payload — request** when `holders[]` is sent: it carries every investor's name. Otherwise **TLS only**.</Note>
 
 ```http
 POST /v1/approvals
 ```
 
-**Partner token only, `approvals:write`.** VentureOne files one request per batch of investors in one offering (see [How many requests ADREC receives](/introduction/dual-token#how-many-requests-adrec-receives)). ADREC validates the content now, so an officer never approves something that cannot be signed, and checks the title deed against its own registry. The request starts `PENDING`.
+**Partner token only, `approvals:write`.** VentureOne files one request per raise, for every investor in it (see [How many requests ADREC receives](/introduction/dual-token#how-many-requests-adrec-receives)). ADREC validates the content now, so an officer never approves something that cannot be signed, and checks the title deed against its own registry. The request starts `PENDING`.
+
+<Info>
+  **Register first.** A new raise is filed before anything is deployed: `titleToken` is left out, `titleSafe` is the address the Safe *will* have, and `holders[]` says who holds each wallet. Once approved, ADREC issues the [pending title register](/endpoints/pending-register). To file a token that is already deployed, see [The other order](/introduction/dual-token#the-other-order-tokens-first).
+</Info>
 
 ## Body
 
 | Field | Type | Req. | Use |
 | --- | --- | --- | --- |
 | `approvalType` | enum | **REQUIRED** | `PRIMARY_ISSUANCE`, `SECONDARY_TRANSFER` or `DOCUMENT_ANCHORING` |
-| `propertyRef` | string | **REQUIRED** | The property the token represents (ADREC plot reference) |
-| `offeringId` | string | **REQUIRED** | VentureOne's offering id; ADREC's record and audit trail are read per offering |
-| `offeringName` | string | **REQUIRED** | Shown to the officer |
-| `titleSafe` | address | **REQUIRED** | The 2-of-3 Safe that owns the Title Token |
-| `titleToken` | address | **REQUIRED** | The Title Token; must differ from `titleSafe` |
-| `reference` | string | Recommended | VentureOne's own reference for this filing, searchable on [Read approval requests](/endpoints/approvals-read) |
+| `propertyRef` | string | **REQUIRED** | The property the token represents (ADREC plot reference); up to 100 characters |
+| `offeringId` | string | **REQUIRED** | VentureOne's offering id; ADREC's record and audit trail are read per offering. Up to 100 characters |
+| `offeringName` | string | **REQUIRED** | Shown to the officer; up to 200 characters |
+| `titleSafe` | address | **REQUIRED** | The 2-of-3 Safe that owns the Title Token. Register first, the address it will be deployed at |
+| `titleToken` | address | CONDITIONAL | The Title Token; must differ from `titleSafe`. Left out for a raise filed register first; required for everything else |
+| `reference` | string | Recommended | VentureOne's own reference for this filing, searchable on [Read approval requests](/endpoints/approvals-read). Up to 200 characters |
 | `titleDeed` | object | **REQUIRED** | The deed exactly as [Title deed](/endpoints/title-deed) returned it: `plotId`, `propertyId`, `titleDeedNumber`, `sha256`, `anchor` |
-| `allocations[]` | object[] | For `PRIMARY_ISSUANCE` | `{ wallet, units }` per investor; each wallet once, never the Safe or the token; `units > 0` |
+| `allocations[]` | object[] | For `PRIMARY_ISSUANCE` | `{ wallet, units }` per investor; each wallet once, never the Safe or the token; `units > 0`; at most 10,000 |
+| `holders[]` | object[] | Register first | Exactly one per allocated wallet: `wallet`, `ownerNameEn` (1–200), `ownerNameAr` (up to 200, optional), `investorRef` (1–100). Printed on the investor's deed |
+| `arvaTerms` | object | Tokens first, for `PRIMARY_ISSUANCE` | `arvaToken`, `sha256`, `anchor`. Refused register first: it is sent when [reporting the contracts](/endpoints/pending-register#report-the-contracts) |
+| `deedChunkSize` | int | OPTIONAL | Register first only. How many deeds ADREC stores at a time while it issues the register: 1–1,000, default 200 |
 | `transfer` | object | For `SECONDARY_TRANSFER` | `{ fromWallet, toWallet, units }` |
-| `documents[]` | object[] | For `DOCUMENT_ANCHORING` | `{ name, uri, hash }`; `name` and `hash` are bytes32 hex |
-| `decimals` | int | **REQUIRED** | The Title Token's decimals, 0–36 |
+| `documents[]` | object[] | For `DOCUMENT_ANCHORING` | Exactly one `{ name, uri, hash }`; `name` and `hash` are bytes32 hex. `uri` must be the anchor of the `titleDeed` sent, and `hash` its `sha256` with `0x` |
+| `decimals` | int | OPTIONAL | The Title Token's decimals, 0–36; default 0 |
 
 `units` are **whole tokens**, never base units: 50 means 50 tokens. ADREC turns them into the amounts the chain moves as `units × 10^decimals`, and checks `decimals` against the Title Token's own `decimals()` before signing. VentureOne files only whole tokens.
 
@@ -37,18 +46,19 @@ POST /v1/approvals
 | `1000` | A field is missing or invalid: an address, a repeated wallet, units of 0, `units × 10^decimals` beyond uint256, a payload that does not match `approvalType` |
 | `1423` | `titleDeed` is not the deed ADREC's registry issues for that property |
 | `1424` | No `titleDeed` was sent |
+| `1426` / `1427` | Tokens first: `arvaTerms` do not match, or were not sent |
+| `1409` | The property is already in a live raise, or the Title Token belongs to another partner |
 | `1403` | Called with an officer token |
 
 <RequestExample>
-```json Request
+```json Register first · before encryption
 {
   "approvalType": "PRIMARY_ISSUANCE",
   "propertyRef": "71744",
   "offeringId": "d2cc5188-34b6-405d-9bc4-1f4da5dde11a",
   "offeringName": "Parkway Villa 12 — Dual-Token",
   "titleSafe": "0x8f2D0b6a1E5c4F37b9A1d2e3c4B5a6978F0e1D2c",
-  "titleToken": "0x0D9eBb27bFCC6CfC7ae88f119B68DCD1977856CE",
-  "reference": "issuance:5c5cbc33-82c5-4ced-9b3c-fe07e3329497",
+  "reference": "filing:5c5cbc33-82c5-4ced-9b3c-fe07e3329497",
   "titleDeed": {
     "plotId": 71744,
     "propertyId": 71744001,
@@ -59,6 +69,10 @@ POST /v1/approvals
   "allocations": [
     { "wallet": "0xEf673Ba4452d3147a9B57C2BB1b186B27a63beB6", "units": 50 },
     { "wallet": "0x4DE592a755C2e007EaB8D10b715Ef5B94E16d0Ef", "units": 50 }
+  ],
+  "holders": [
+    { "wallet": "0xEf673Ba4452d3147a9B57C2BB1b186B27a63beB6", "ownerNameEn": "Sample Investor Two", "investorRef": "INV-0002" },
+    { "wallet": "0x4DE592a755C2e007EaB8D10b715Ef5B94E16d0Ef", "ownerNameEn": "Sample Investor One", "investorRef": "INV-0001" }
   ],
   "decimals": 0
 }
@@ -71,6 +85,7 @@ POST /v1/approvals
   "approvalId": "APR-EA0ACC036108",
   "approvalType": "PRIMARY_ISSUANCE",
   "state": "PENDING",
+  "registerFirst": true,
   "offeringId": "d2cc5188-34b6-405d-9bc4-1f4da5dde11a",
   "offeringName": "Parkway Villa 12 — Dual-Token",
   "createdAt": "2026-10-16T20:45:35Z",

@@ -1,0 +1,140 @@
+---
+title: "Tokenization and investor deeds"
+description: "Record a property as tokenized once its raise is minted, and read the register, deeds and history ADREC keeps for it."
+---
+
+<Note>🔒 **Encrypted payload — request & response.** Both carry every investor's name. The register history carries wallets only and is **TLS only**.</Note>
+
+```http
+POST /v1/title-register/{titleToken}/tokenization
+GET  /v1/title-register/{titleToken}/tokenization
+GET  /v1/title-register/{titleToken}/deeds/{deedNumber}/document
+GET  /v1/title-register/{titleToken}/history
+GET  /property/tokenization/{plotID}?propertyId={propertyId}
+```
+
+The last step of a raise. VentureOne reports it complete, and ADREC records the **property as tokenized** under its Title Token. Every investor's deed is then valid.
+
+## Record the tokenization
+
+**Partner token only, `register:write`.**
+
+| Field | Type | Req. | Use |
+| --- | --- | --- | --- |
+| `offeringId` | string | **REQUIRED** | The raise |
+| `holders[]` | object[] | **REQUIRED** | One per wallet in ADREC's register, at most 10,000: `wallet`, `ownerNameEn` (1–200), `ownerNameAr` (up to 200, optional), `investorRef` (1–100) |
+
+No units are sent: a deed states the units ADREC itself registered from the [settlements](/endpoints/approvals-settlement) it checked.
+
+| Filed | What ADREC does |
+| --- | --- |
+| Register first | Checks that its register, the holders and the chain agree with the [pending register](/endpoints/pending-register), then releases it. The register number, deed numbers, PDFs, Merkle root and anchor do not change |
+| Tokens first | Issues the register and one deed per holder now. A `DOCUMENT_ANCHORING` request then moves the Title Token to the register's anchor |
+
+`201` when recorded; `200` with the same answer when the same holders are reported again.
+
+| Error | When |
+| --- | --- |
+| `1428` | The holders are not exactly the wallets ADREC registered, allocations are left to mint, or the chain disagrees |
+| `1409` | The tokenization was recorded with other holders |
+| `1404` | No approval of yours names this Title Token |
+
+Once a property is recorded as tokenized, ADREC refuses a title transfer or charge on it (`1429`).
+
+## Read the tokenization
+
+**Partner token with `register:read`, or an officer token.** The `POST` returns the same body.
+
+| Field | Type | Req. | Use |
+| --- | --- | --- | --- |
+| `tokenizationStatus` | enum | **REQUIRED** | `TOKENIZED` |
+| `titleToken` | address | **REQUIRED** | The Title Token |
+| `plotId` / `propertyId` | int | **REQUIRED** | The property |
+| `offeringId` / `offeringName` / `approvalId` | string | **REQUIRED** | The raise and its approval |
+| `registerNumber` / `applicationNumber` | string | **REQUIRED** | The title register |
+| `totalUnits` | int | **REQUIRED** | In whole tokens |
+| `merkleRoot` / `anchor` | string | **REQUIRED** | The register's [fingerprint](/endpoints/pending-register#the-merkle-root), and the Title Token's document URI |
+| `tokenizedAt` | datetime | **REQUIRED** | When ADREC recorded it |
+| `deeds[]` | object[] | **REQUIRED** | One [deed](/endpoints/pending-register#a-deed) per investor |
+
+`GET …/deeds/{deedNumber}/document` returns a deed's PDF (`application/pdf`), byte-identical on every call.
+
+## By property
+
+`GET /property/tokenization/{plotID}` answers whether a property is tokenized, and under which Title Tokens: `plotId`, `propertyId`, `isTokenized`, and `tokenizations[]` with the fields above. `propertyId` is required on a plot with several properties.
+
+## Register history
+
+**Partner token with `register:read`, or an officer token.** Every movement of units, and every version of the register.
+
+| Field | Type | Use |
+| --- | --- | --- |
+| `titleToken` | address | Echoes the request |
+| `movements[]` | object[] | `wallet`; `units`, signed; `kind`: `mint`, or `opening` for a balance recorded before the history began; `txHash`; `approvalId`; `blockNumber`; `recordedAt` |
+| `versions[]` | object[] | `version`, `registerNumber`, `merkleRoot`, `holders` (a count), `totalUnits`, `reason`, `createdAt` |
+
+<RequestExample>
+```json Request · before encryption
+{
+  "offeringId": "d2cc5188-34b6-405d-9bc4-1f4da5dde11a",
+  "holders": [
+    { "wallet": "0x4DE592a755C2e007EaB8D10b715Ef5B94E16d0Ef", "ownerNameEn": "Sample Investor One", "investorRef": "INV-0001" },
+    { "wallet": "0xEf673Ba4452d3147a9B57C2BB1b186B27a63beB6", "ownerNameEn": "Sample Investor Two", "investorRef": "INV-0002" }
+  ]
+}
+```
+</RequestExample>
+
+<ResponseExample>
+```json Tokenization · decrypted
+{
+  "tokenizationStatus": "TOKENIZED",
+  "titleToken": "0x0D9eBb27bFCC6CfC7ae88f119B68DCD1977856CE",
+  "plotId": 71744,
+  "propertyId": 71744001,
+  "offeringId": "d2cc5188-34b6-405d-9bc4-1f4da5dde11a",
+  "offeringName": "Parkway Villa 12 — Dual-Token",
+  "approvalId": "APR-EA0ACC036108",
+  "registerNumber": "TR-2026-0000012",
+  "applicationNumber": "2026/000012",
+  "totalUnits": 100,
+  "merkleRoot": "c41d…7b90",
+  "anchor": "adrec:title-deeds?plot=71744&property=71744001&register=TR-2026-0000012&root=c41d…7b90",
+  "tokenizedAt": "2026-12-17T08:41:02Z",
+  "deeds": [
+    {
+      "deedNumber": "AD-2026-0000101",
+      "wallet": "0x4DE592a755C2e007EaB8D10b715Ef5B94E16d0Ef",
+      "units": 50,
+      "sharePercent": "50",
+      "ownerNameEn": "Sample Investor One",
+      "ownerNameAr": "",
+      "investorRef": "INV-0001",
+      "sha256": "77ab…10cd",
+      "proof": ["e90f…4c2b"],
+      "url": "/title-register/0x0D9eBb27bFCC6CfC7ae88f119B68DCD1977856CE/deeds/AD-2026-0000101/document",
+      "verificationUrl": "https://…/title-deeds/AD-2026-0000101/verification",
+      "issuedAt": "2026-12-16T20:46:10Z"
+    }
+  ],
+  "status": 1,
+  "errorCode": 0
+}
+```
+
+```json Register history
+{
+  "titleToken": "0x0D9eBb27bFCC6CfC7ae88f119B68DCD1977856CE",
+  "movements": [
+    { "wallet": "0x4DE592a755C2e007EaB8D10b715Ef5B94E16d0Ef", "units": 50, "kind": "mint", "txHash": "0x…",
+      "approvalId": "APR-EA0ACC036108", "blockNumber": 11929691, "recordedAt": "2026-12-17T08:29:37Z" }
+  ],
+  "versions": [
+    { "version": 1, "registerNumber": "TR-2026-0000012", "merkleRoot": "c41d…7b90", "holders": 2,
+      "totalUnits": 100, "reason": "…", "createdAt": "2026-12-17T08:41:02Z" }
+  ],
+  "status": 1,
+  "errorCode": 0
+}
+```
+</ResponseExample>

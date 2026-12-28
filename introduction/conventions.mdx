@@ -9,14 +9,14 @@ These conventions apply to **every** endpoint unless a page states otherwise.
 
 The dual-token, register, event and webhook APIs are versioned: every path is served under `/v1`, as this reference shows. Three kinds of path are not versioned: OAuth sign-in (`/oauth/token`), whose path its standard fixes; the public deed verification a deed's QR code opens (`/title-deeds/{deedNumber}/verification`), which must keep working for as long as the deed exists; and the property registry paths (`/property/...`, `/reference/...`).
 
-The dual-token paths are still served at their original unversioned paths (for example `/approvals`) for callers that have not moved yet. Every answer there carries `Deprecation: true` and a `Link` header naming the `/v1` path:
+Most dual-token paths are still served at their original unversioned paths (for example `/approvals`) for callers that have not moved yet. Every answer there carries `Deprecation: true` and a `Link` header naming the `/v1` path:
 
 ```http
 Deprecation: true
 Link: </v1/approvals>; rel="successor-version"
 ```
 
-Move to `/v1`: the unversioned paths will be removed in a later version.
+Move to `/v1`: the unversioned paths will be removed in a later version. The [pending title register](/endpoints/pending-register) calls exist under `/v1` only.
 
 ## Response envelope
 
@@ -27,6 +27,7 @@ Every response wraps its payload in a common envelope so callers can branch on s
 | `status` | int | `1` = success, other values = failure |
 | `responseMessage` | string | Human-readable status (optional on success) |
 | `errorCode` | int | `0` = success, non-zero = a specific error |
+| `requestId` | string | On an error only: quote it to ADREC when asking about the failure |
 
 <ResponseExample>
 ```json Envelope
@@ -85,7 +86,7 @@ Omitting `propertyId` where the endpoint allows it widens the call to **plot sco
 
 ### Resolving a plot's properties
 
-[Property Details](/endpoints/property-details) is the resolver. `GET /property/details?plotID={plotID}` returns `propertyDetails[]` — one item per property on the plot, each with its `propertyId` and its own `ownerships[]`. Add `&ownerId=` to return only the properties a given party owns.
+[Property Details](/endpoints/property-details) is the resolver. `GET /property/details/{plotID}` returns `propertyDetails[]` — one item per property on the plot, each with its `propertyId` and its own `ownerships[]`. Add `?ownerId=` to return only the properties a given party owns.
 
 Where the only identifier you hold is a registry reference such as the title deed number, [Property Details by Reference](/endpoints/property-details-by-reference) resolves in the opposite direction — reference → the `(plotID, propertyId)` pair — and returns the same record.
 

@@ -20,11 +20,13 @@ VentureOne reconciles every wallet against four sources, at completion and night
 | `titleToken` | address | **REQUIRED** | Echoes the request |
 | `totalUnits` | int | **REQUIRED** | Sum of `holders[].units` |
 | `holders[]` | object[] | **REQUIRED** | `{ wallet, units }` in whole tokens, largest holding first; wallets holding nothing are omitted |
-| `settlements[]` | object[] | **REQUIRED** | `{ approvalId, offeringId, offeringName, txHash, blockNumber, settledAt, units }`, oldest first |
+| `settlements[]` | object[] | **REQUIRED** | `{ approvalId, offeringId, offeringName, txHash, blockNumber, blockHash, settledAt, units }`, oldest first |
 | `status` / `errorCode` | mixed | **REQUIRED** | [Envelope](/introduction/conventions#response-envelope) |
 
 <Note>
-  An unknown Title Token returns an empty register, not `404`: the register for a token nothing has settled on is empty.
+  A Title Token none of your approvals names answers `404`. One of yours with nothing settled yet returns an empty register.
+
+  This page is the register's **balances**. Its deeds, numbers and history are on [Tokenization and investor deeds](/endpoints/tokenization).
 </Note>
 
 <RequestExample>
@@ -49,6 +51,7 @@ Authorization: Bearer <access-token>
       "offeringName": "Parkway Villa 12 — Dual-Token",
       "txHash": "0x…",
       "blockNumber": 11929691,
+      "blockHash": "0x…",
       "settledAt": "2026-10-17T08:29:37Z",
       "units": 100
     }

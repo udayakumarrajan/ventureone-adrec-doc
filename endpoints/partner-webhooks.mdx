@@ -87,7 +87,10 @@ Treat an event as a signal. Read the approval with [`GET /v1/approvals/{approval
 | `approval.cancellation_signed` | ADREC signed a cancellation |
 | `approval.cancellation_refused` | ADREC refused to sign a cancellation |
 | `approval.cancelled` | The approval was cancelled on chain |
-| `register.tokenized` | The property was recorded as tokenized and its deeds issued |
+| `register.pending` | The [pending title register](/endpoints/pending-register) is complete and can be read |
+| `register.contracts_reported` | You reported the deployed contracts |
+| `register.voided` | The pending register was voided, by you or by ADREC |
+| `register.tokenized` | The property was recorded as tokenized and its deeds are valid |
 | `webhook.test` | A test event an officer sent (`test: true`) |
 
 ## Signature

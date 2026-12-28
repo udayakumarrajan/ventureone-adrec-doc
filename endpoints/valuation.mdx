@@ -7,6 +7,7 @@ description: "The official property valuation — a numeric offering input plus 
 
 ```http
 GET /property/valuation/{plotID}?propertyId={propertyId}
+GET /property/valuation/{plotID}/document?propertyId={propertyId}
 ```
 
 Returns the official valuation record for a property. Kept as its own endpoint — rather than a [document](/endpoints/documents) type — because `valuationAmount` is a **required numeric input** to the offering, not just a file.
@@ -32,7 +33,7 @@ Returns the official valuation record for a property. Kept as its own endpoint �
 | `validUntil` | date | **REQUIRED** | Certificate validity — expiry gates re-valuation |
 | `valuationMethod` | object | OPTIONAL | Comparable / income / cost · coded value `{ constant, lookupNameEn, lookupNameAr }` |
 | `valuerNameEn`, `valuerLicenceNumber` | string | OPTIONAL | Licensed valuer — cross-check via [Party Verification](/endpoints/party-verification) |
-| `certificateDocument` | string | OPTIONAL | PDF URL or base64 |
+| `certificateDocument` | string | OPTIONAL | ADREC-relative path of the report PDF, for example `/property/valuation/506999/document?propertyId=506999002`. VentureOne follows only ADREC's own `/property/…` paths, never a link to another host |
 | `status` / `errorCode` | mixed | **REQUIRED** | [Envelope](/introduction/conventions#response-envelope) |
 
 <RequestExample>
@@ -53,7 +54,7 @@ Authorization: Bearer <access-token>
   "valuationMethod": { "constant": "COMPARABLE", "lookupNameEn": "Comparable", "lookupNameAr": "المقارنة" },
   "valuerNameEn": "Gulf Valuation Partners",
   "valuerLicenceNumber": "VAL-AD-3391",
-  "certificateDocument": "https://.../valuation-certificate.pdf",
+  "certificateDocument": "/property/valuation/506999/document?propertyId=506999002",
   "status": 1,
   "errorCode": 0
 }

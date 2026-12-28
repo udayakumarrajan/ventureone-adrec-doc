@@ -6,7 +6,7 @@ description: "How ADREC approves, co-signs and registers every Title Token movem
 In the dual-token model every investor holds two tokens for the same property: a **Title Token**, ADREC's on-chain record of who owns each fraction, and an **ARVA Token**, the investor's economic share. This section defines the APIs VentureOne requires from ADREC so that **no Title Token moves without ADREC**.
 
 <Info>
-  Built and tested against VentureOne's regulator service, a stand-in for ADRES, on Ethereum Sepolia (14–17 Oct 2026). Paths, fields and error codes below are what that service implements, proposed as the contract for ADREC's own APIs.
+  Paths, fields and error codes below are what VentureOne's regulator service, a stand-in for ADRES, implements today (December 2026). They are proposed as the contract for ADREC's own APIs.
 </Info>
 
 ## Who holds what
@@ -14,39 +14,53 @@ In the dual-token model every investor holds two tokens for the same property: a
 | Party | Holds | Role in these APIs |
 | --- | --- | --- |
 | **ADREC** | Key 1 and key 2 of every **Title Safe** (a 2-of-3 multisig that owns the Title Token) | Approves or rejects each request; its **verifier** checks the Title Safe transaction and signs with key 1; registers each settled mint |
-| **VentureOne** | The third Title Safe key, and the ARVA Safe | Files requests, sends the transaction for ADREC's signature, reports the mined transaction |
+| **VentureOne** | The third Title Safe key, and the ARVA Safe | Files requests, deploys the Safes and tokens, sends each transaction for ADREC's signature, reports the mined transaction |
 
 Two kinds of credential, never interchangeable:
 
 | Credential | Used by | May call |
 | --- | --- | --- |
-| **Partner token** | VentureOne's orchestrator, signed in with its [client credential](/introduction/authentication) | File, read, request a signature, report a settlement, read the title register and events, each with its scope |
+| **Partner token** | VentureOne's orchestrator, signed in with its [client credential](/introduction/authentication) | File, read, report contracts, request a signature or a cancellation, report a settlement, record a tokenization, read the title register and events, each with its scope |
 | **Officer token** | An ADREC officer | Read, approve or reject, read the audit trail, read the title register |
 
 VentureOne can never approve its own request; an officer can never file one.
 
 ## The flow
 
+ADREC issues the property's title register **before any token exists**. The Title Token is then deployed carrying that register's anchor, so the token points at the right document from its first block.
+
 <Steps>
   <Step title="Title deed">
-    Before deploying the Title Token, VentureOne reads the property's title deed and hashes the PDF. The token is deployed with the deed's **anchor** as its document URI.
+    VentureOne reads the property's title deed and hashes the PDF itself.
     <br />→ [Title deed](/endpoints/title-deed)
   </Step>
-  <Step title="File a request">
-    VentureOne files one approval request per batch of investors: wallets, units, the Title Safe, the Title Token and the deed.
+  <Step title="File the raise">
+    VentureOne files **one approval request for the whole raise**: every wallet, its units and who holds it, the deed, and the address the Title Safe will have. No token is named, because none exists.
     <br />→ [File an approval request](/endpoints/approvals-file)
   </Step>
   <Step title="Officer decides">
     An ADREC officer approves or rejects it, with a reason. ADREC sends the decision to VentureOne's [webhook](/endpoints/partner-webhooks); VentureOne can also read it from the [event feed](/endpoints/events) or the request itself.
     <br />→ [Approve or reject](/endpoints/approvals-decide) · [Read approval requests](/endpoints/approvals-read)
   </Step>
-  <Step title="ADREC co-signs">
-    VentureOne sends the Title Safe transaction it built. ADREC's verifier rebuilds its hash and checks it against the approval and the chain, then signs with key 1.
+  <Step title="ADREC issues the title register, pending">
+    ADREC issues one title register for the property and one title deed per investor, all **pending**: they confer nothing yet. VentureOne downloads the deeds and recomputes the register's fingerprint.
+    <br />→ [Pending title register](/endpoints/pending-register)
+  </Step>
+  <Step title="Deploy and report the contracts">
+    VentureOne deploys the Safes, the Title Token (carrying the register's anchor) and the ARVA Token (carrying the ARVA terms' anchor), then tells ADREC their addresses.
+    <br />→ [Report the contracts](/endpoints/pending-register#report-the-contracts)
+  </Step>
+  <Step title="ADREC co-signs each batch">
+    VentureOne sends the Title Safe transaction for one batch of mints. ADREC's verifier rebuilds its hash and checks it against the approval and the chain, then signs with key 1.
     <br />→ [Request ADREC's signature](/endpoints/approvals-sign)
   </Step>
   <Step title="Settlement">
-    Once the transaction is mined, VentureOne reports its hash. ADREC reads it from its own node, checks it, and enters the units in its **title register**.
+    Once the transaction is mined, VentureOne reports its hash. ADREC reads it from its own node, waits until its block is final, checks it, and enters the units in its **title register**. Signing and settlement repeat until every batch is minted.
     <br />→ [Report a settlement](/endpoints/approvals-settlement)
+  </Step>
+  <Step title="Tokenization">
+    VentureOne reports the raise complete. ADREC checks that its register, the approved holders and the chain agree, then **releases** the pending register: the property is recorded as tokenized and every investor's deed is valid.
+    <br />→ [Tokenization and investor deeds](/endpoints/tokenization)
   </Step>
   <Step title="Reconciliation">
     VentureOne compares every wallet across its records, ADREC's title register and both tokens' balances, at completion and nightly.
@@ -62,50 +76,81 @@ sequenceDiagram
     participant O as ADREC officer
     participant C as Blockchain
     V->>A: GET title deed for the plot
-    V->>C: deploy Title Token anchored to the deed
-    V->>A: POST /v1/approvals (wallets, units, deed)
+    V->>A: POST /v1/approvals (wallets, units, holders, deed)
     A-->>V: approvalId, PENDING
     O->>A: approve or reject, with a reason
-    A-->>V: webhook: approval.approved (signed)
-    V->>A: POST /v1/approvals/{id}/signatures (Safe transaction)
-    A->>C: read the Title Safe and Title Token
-    A-->>V: SIGNED, key 1 signature
-    V->>C: one transaction mints Title and ARVA tokens
-    V->>A: POST /v1/approvals/{id}/settlement (tx hash)
-    A->>C: read the receipt
-    A-->>V: SETTLED, units in the title register
-    V->>A: GET /v1/title-register/{titleToken}
+    A-->>V: webhook: approval.approved
+    A->>A: issue the title register and deeds, pending
+    A-->>V: webhook: register.pending
+    V->>A: GET /v1/approvals/{id}/title-register
+    V->>C: deploy the Safes, Title Token and ARVA Token
+    V->>A: POST /v1/approvals/{id}/contracts
+    loop each batch of investors
+        V->>A: POST /v1/approvals/{id}/signatures (Safe transaction)
+        A->>C: read the Title Safe and both tokens
+        A-->>V: SIGNED, key 1 signature
+        V->>C: one transaction mints Title and ARVA tokens
+        V->>A: POST /v1/approvals/{id}/settlement (tx hash)
+        A->>C: read the receipt once its block is final
+        A-->>V: units in the title register
+    end
+    V->>A: POST /v1/title-register/{titleToken}/tokenization
+    A-->>V: register released, deeds valid
 ```
+
+### When a raise does not complete
+
+| What happened | What VentureOne does |
+| --- | --- |
+| The officer rejects the request, or it expires undecided | Files a new request, or cancels the raise and refunds its investors. No register was issued |
+| A signed transaction must never execute | [Cancels it](/endpoints/approvals-cancellation) on chain, with ADREC's signature |
+| The raise ends with nothing minted | [Voids the register](/endpoints/pending-register#void-the-register). Every deed in it then reads `void`, with the reason |
+| The minting window closes with nothing minted | Nothing: ADREC voids the register itself |
+
+### The other order: tokens first
+
+A request may instead name a Title Token that is already deployed. The approval, signing and settlement calls are the same, with these differences:
+
+| | Register first | Tokens first |
+| --- | --- | --- |
+| `titleToken` in the filing | Empty | The deployed Title Token |
+| `arvaTerms` | Sent when [reporting the contracts](/endpoints/pending-register#report-the-contracts) | Sent in the filing |
+| `holders[]` | Sent in the filing | Sent when [recording the tokenization](/endpoints/tokenization) |
+| Title Token's document URI at deployment | The title register's anchor | The property deed's anchor |
+| After tokenization | Nothing: the anchor never moves | A `DOCUMENT_ANCHORING` request moves the token to the register's anchor |
+
+VentureOne files every new raise register first.
 
 ## How many requests ADREC receives
 
-An approval request covers **one batch** of investors in **one offering**: one officer decision, one ADREC signature, one blockchain transaction.
+An approval request covers **one raise**: one officer decision, then one ADREC signature and one blockchain transaction per batch of investors.
 
-| | Requests |
-| --- | --- |
-| An offering with up to 100 investors | **1** |
-| An offering with 250 investors | **3**: 100, 100, 50 |
-| Four offerings closing on the same night | At least **4**: one per offering, more for offerings above 100 investors |
+| | Requests | Transactions to sign, at 100 investors a batch |
+| --- | --- | --- |
+| An offering with up to 100 investors | **1** | 1 |
+| An offering with 250 investors | **1** | 3: 100, 100, 50 |
+| An offering with 10,000 investors | **1** | 100 |
+| Four offerings closing on the same night | **4** | At least 4 |
 
-- The batch size is VentureOne's setting: 100 by default, at most 198. One Safe transaction carries at most 200 calls (one whitelist update, one mint per investor, one whitelist reset).
-- Each offering has **at most one request open at a time**. Its next batch is filed only after the previous one is minted, so ADREC never sees more pending requests than offerings closing.
+- One request holds at most **10,000 investors**.
+- The batch size is VentureOne's setting: 100 by default, at most 120. See [Capacity](/introduction/dual-token-recommendations#capacity).
+- One batch of a raise is signed and settled at a time.
+- A property can be in only one live raise at a time.
 - One investor appears once per request: an investor with several subscriptions gets one allocation of their total.
-
-See [Recommendations](/introduction/dual-token-recommendations) for approving a whole offering at once.
 
 ## Request lifecycle
 
 | State | Meaning | Next |
 | --- | --- | --- |
 | `PENDING` | Filed; waiting for an officer | `APPROVED`, `REJECTED` |
-| `APPROVED` | An officer approved it; nothing signed yet | `SIGNING` |
+| `APPROVED` | An officer approved it; no transaction is in flight | `SIGNING`; `SETTLED` if a transaction that had been replaced is the one that executed |
 | `SIGNING` | ADREC is signing one specific transaction | `SIGNED`, or back to `APPROVED` if signing failed definitively |
-| `SIGNED` | Key 1's signature is delivered | `SETTLED`, or back to `APPROVED` when its batch settles with allocations left to mint |
+| `SIGNED` | Key 1's signature is delivered | `SETTLED`, or back to `APPROVED` when its batch settles with allocations left to mint, or its transaction is [cancelled](/endpoints/approvals-cancellation) |
 | `SETTLED` | The mined transaction was checked; units are in the title register | — |
 | `REJECTED` | An officer rejected it | — |
 
 <Warning>
-  **One transaction at a time.** While an approval is signing a Safe transaction, it cannot sign another, however similar. A request not decided within its validity (72 hours today) expires and must be filed again.
+  **One transaction at a time.** While an approval is signing a Safe transaction, it cannot sign another, however similar, except one that [replaces it](/endpoints/approvals-sign#response) at the same Safe nonce. A request not decided within its validity (72 hours today) expires and must be filed again.
 </Warning>
 
 <Info>
@@ -116,9 +161,21 @@ See [Recommendations](/introduction/dual-token-recommendations) for approving a 
 
 | `approvalType` | Payload | Status |
 | --- | --- | --- |
-| `PRIMARY_ISSUANCE` | `allocations[]`: wallet and units per investor | Built and settled end to end |
-| `SECONDARY_TRANSFER` | `transfer`: from, to, units | Filing and approval only; settlement not built |
-| `DOCUMENT_ANCHORING` | `documents[]`: name, URI, hash | Filing and approval only; settlement not built |
+| `PRIMARY_ISSUANCE` | `allocations[]`: wallet and units per investor, with `holders[]` when filed register first | Filed, approved, signed and settled |
+| `SECONDARY_TRANSFER` | `transfer`: from, to, units | Filed, approved and signed; settlement not built |
+| `DOCUMENT_ANCHORING` | `documents[]`: exactly one, with name, URI and hash | Filed, approved, signed and settled |
+
+A `DOCUMENT_ANCHORING` request that moves a Title Token to the register ADREC itself issued for it is **approved on arrival**: `decidedBy` is `title-register`, and no officer acts.
+
+## Anchors
+
+Each token carries one document URI. It names a document and its fingerprint, and **nothing personal**.
+
+| Token | Anchor |
+| --- | --- |
+| Title Token, to a title register | `adrec:title-deeds?plot={plotID}&property={propertyId}&register={registerNumber}&root={merkleRoot}` |
+| Title Token, to the property's deed (tokens first) | `adrec:title-deed?plot={plotID}&property={propertyId}&deed={titleDeedNumber}&sha256={sha256}` |
+| ARVA Token, to the ARVA terms | `adrec:arva-terms?title={titleToken, lowercase}&plot={plotID}&property={propertyId}&sha256={sha256}` |
 
 ## Error codes
 
@@ -127,11 +184,24 @@ These add to the [Reference Data](/endpoints/reference-data) `errorCode` table.
 | `errorCode` | HTTP | Meaning |
 | --- | --- | --- |
 | `1000` | 422 | Validation failed, or a check refused the request; `responseMessage` names the check |
+| `1400` | 400 | A required `Idempotency-Key` header is missing |
 | `1401` | 401 | Missing or unknown token |
-| `1403` | 403 | The token's role may not do this (VentureOne approving, an officer filing) |
-| `1404` | 404 | No such approval, or dual-token approvals are not enabled |
-| `1409` | 409 | Conflict: the approval changed meanwhile, is already used, or the transaction settled another approval |
+| `1403` | 403 | The token's role may not do this (VentureOne approving, an officer filing), or it lacks the scope |
+| `1404` | 404 | No such approval, register or deed, or it belongs to another partner; or dual-token approvals are not enabled |
+| `1409` | 409 | Conflict: the approval changed meanwhile, a transaction is already in flight, the property is already in a raise, or the transaction settled another approval |
+| `1422` | 422 | The plot holds several properties; name one with `propertyId` |
 | `1423` | 422 | The filing's title deed is not the registry's |
 | `1424` | 422 | The filing names no title deed |
-| `1425` | 425 | The reported transaction is not mined yet on ADREC's node; report it again later |
+| `1425` | 425 | The reported transaction is not mined, or its block is not final, on ADREC's node; report it again later |
+| `1426` | 422 | `arvaTerms` do not match: the anchor is not the one built from this Title Token, property and hash |
+| `1427` | 422 | `arvaTerms` are required and were not sent |
+| `1428` | 422 | The tokenization is refused: the register, the holders and the chain do not agree, or allocations are left to mint |
+| `1429` | 409 | The property is recorded as tokenized, so its title cannot be transferred or charged outside these APIs |
+| `1500` | 500 | An unexpected error on ADREC's side |
 | `1503` | 503 | ADREC's node or custody did not answer; retry |
+
+An error answers the [envelope](/introduction/conventions#response-envelope) plus a `requestId` to quote to ADREC:
+
+```json
+{ "status": 0, "errorCode": 1409, "responseMessage": "…", "requestId": "…" }
+```

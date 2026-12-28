@@ -1,0 +1,153 @@
+---
+title: "Pending title register"
+description: "The title register and investor deeds ADREC issues on approval, before any token exists: read them, report the contracts, or void them."
+---
+
+<Note>🔒 **Encrypted payload — response** on the register and its deeds: they carry every investor's name. Reporting contracts and voiding are **TLS only**.</Note>
+
+```http
+GET  /v1/approvals/{approvalId}/title-register
+GET  /v1/approvals/{approvalId}/title-register/deeds/{deedNumber}/document
+POST /v1/approvals/{approvalId}/contracts
+POST /v1/approvals/{approvalId}/title-register/void
+```
+
+When an officer approves a request filed [register first](/introduction/dual-token#the-flow), ADREC issues the property's **title register** and one **title deed per investor**, for the units approved. All of them are **pending**: they confer nothing until the raise is minted and [tokenized](/endpoints/tokenization). The deeds and their PDFs never change after this. Releasing the register makes these same deeds valid.
+
+## Read the register
+
+**Partner token with `approvals:read`, or an officer token.**
+
+ADREC stores the deeds in chunks, so a large raise takes time. The register answers `404` until its last deed is stored, then ADREC sends [`register.pending`](/endpoints/partner-webhooks#event-types).
+
+| Field | Type | Req. | Use |
+| --- | --- | --- | --- |
+| `approvalId` / `offeringId` / `offeringName` | string | **REQUIRED** | The request it was issued for |
+| `registerStatus` | enum | **REQUIRED** | `pending`, `released` or `void` |
+| `plotId` / `propertyId` | int | **REQUIRED** | The property |
+| `registerNumber` | string | **REQUIRED** | For example `TR-2026-0000012` |
+| `applicationNumber` | string | **REQUIRED** | For example `2026/000012` |
+| `totalUnits` | int | **REQUIRED** | Sum of the deeds' units, in whole tokens |
+| `merkleRoot` | string | **REQUIRED** | 64 lowercase hex; the [fingerprint](#the-merkle-root) of every deed |
+| `anchor` | string | **REQUIRED** | What the Title Token's `documentUri()` must be |
+| `issuedAt` | datetime | **REQUIRED** | When ADREC issued it |
+| `titleToken` | address | — | The Title Token it was released to; `null` until then |
+| `endedAt` / `endReason` | — | — | When and why it was released or voided |
+| `deeds[]` | object[] | **REQUIRED** | One per investor, fields below |
+
+### A deed
+
+| Field | Type | Use |
+| --- | --- | --- |
+| `deedNumber` | string | For example `AD-2026-0000101` |
+| `wallet` / `units` | — | The wallet, and its units in whole tokens |
+| `sharePercent` | string | Share of the property, for example `"50"` |
+| `ownerNameEn` / `ownerNameAr` / `investorRef` | string | As filed in `holders[]` |
+| `sha256` | string | SHA-256 of the deed PDF |
+| `proof[]` | string[] | Sibling hashes from this deed up to `merkleRoot` |
+| `url` | string | ADREC-relative path of the PDF |
+| `verificationUrl` | string | The public page the deed's QR code opens. See [Deed verification](/endpoints/deed-verification) |
+| `issuedAt` | datetime | When ADREC issued it |
+
+`GET …/deeds/{deedNumber}/document` returns the PDF (`application/pdf`), byte-identical on every call. A deed prints the register number and ADREC's approval reference, not a token address.
+
+### The Merkle root
+
+The Title Token is shared by every investor but carries one document URI. The register's Merkle root lets that one string commit to every deed. VentureOne recomputes it from the PDFs it downloaded, and stops the raise if it differs.
+
+- A leaf is `sha256(0x00 || deed_sha256)`, over the hash's 32 bytes.
+- The leaves are sorted, so the order deeds are listed in does not matter.
+- A node is `sha256(0x01 || lower || higher)`, with its two children in byte order.
+- An odd node at the end of a level moves up unchanged.
+
+## Report the contracts
+
+**Partner token only, `approvals:write`.** Once both tokens are deployed, VentureOne names them on the approval. No batch can be signed before this.
+
+| Field | Type | Req. | Use |
+| --- | --- | --- | --- |
+| `titleToken` | address | **REQUIRED** | The Title Token. Its document URI must be the register's `anchor` |
+| `arvaTerms` | object | **REQUIRED** | `arvaToken` (address), `sha256` of the ARVA terms PDF, and `anchor`, the ARVA Token's document URI. See [Anchors](/introduction/dual-token#anchors) |
+
+The answer is the [approval request](/endpoints/approvals-read#the-approval-request), now naming both tokens. Reporting the same contracts again changes nothing.
+
+| Error | When |
+| --- | --- |
+| `1409` | Other contracts were reported already, the register is not pending, the approval is not `APPROVED`, or the token is already tokenized |
+| `1426` | `arvaTerms.anchor` is not the one built from this Title Token, property and hash |
+| `1427` | No `arvaTerms` were sent |
+
+ADREC reads the tokens' document URIs from its own node when a [signature](/endpoints/approvals-sign) is requested.
+
+## Void the register
+
+**Partner token only, `approvals:write`.** For a raise that ends before any token is minted.
+
+| Field | Type | Req. | Use |
+| --- | --- | --- | --- |
+| `reason` | string | **REQUIRED** | 1–500 characters. **Shown publicly** on every deed's [verification](/endpoints/deed-verification), so name no person |
+
+Every deed in the register then reads `void`, with the reason; none is deleted. The answer is the approval request with `registerVoidReason` set, and nothing more can be signed under it. Voiding again changes nothing. A request can be voided while `PENDING` too: no register is then issued.
+
+| Error | When |
+| --- | --- |
+| `1409` | Tokens were minted, or a signed transaction could still execute. [Cancel it](/endpoints/approvals-cancellation) first |
+
+ADREC voids a register itself when the minting window (`mintBy`) closes with nothing minted, unless a signed transaction is still outstanding.
+
+<RequestExample>
+```json Report the contracts
+{
+  "titleToken": "0x0D9eBb27bFCC6CfC7ae88f119B68DCD1977856CE",
+  "arvaTerms": {
+    "arvaToken": "0x3aB1F0c2D4e5968778695A4b3C2d1E0f9A8b7C6d",
+    "sha256": "5f0c…e21a",
+    "anchor": "adrec:arva-terms?title=0x0d9ebb27bfcc6cfc7ae88f119b68dcd1977856ce&plot=71744&property=71744001&sha256=5f0c…e21a"
+  }
+}
+```
+
+```json Void the register
+{ "reason": "The raise was cancelled before any token was minted" }
+```
+</RequestExample>
+
+<ResponseExample>
+```json Pending register · decrypted
+{
+  "approvalId": "APR-EA0ACC036108",
+  "registerStatus": "pending",
+  "plotId": 71744,
+  "propertyId": 71744001,
+  "offeringId": "d2cc5188-34b6-405d-9bc4-1f4da5dde11a",
+  "offeringName": "Parkway Villa 12 — Dual-Token",
+  "registerNumber": "TR-2026-0000012",
+  "applicationNumber": "2026/000012",
+  "totalUnits": 100,
+  "merkleRoot": "c41d…7b90",
+  "anchor": "adrec:title-deeds?plot=71744&property=71744001&register=TR-2026-0000012&root=c41d…7b90",
+  "issuedAt": "2026-12-16T20:46:10Z",
+  "titleToken": null,
+  "endedAt": null,
+  "endReason": "",
+  "deeds": [
+    {
+      "deedNumber": "AD-2026-0000101",
+      "wallet": "0x4DE592a755C2e007EaB8D10b715Ef5B94E16d0Ef",
+      "units": 50,
+      "sharePercent": "50",
+      "ownerNameEn": "Sample Investor One",
+      "ownerNameAr": "",
+      "investorRef": "INV-0001",
+      "sha256": "77ab…10cd",
+      "proof": ["e90f…4c2b"],
+      "url": "/v1/approvals/APR-EA0ACC036108/title-register/deeds/AD-2026-0000101/document",
+      "verificationUrl": "https://…/title-deeds/AD-2026-0000101/verification",
+      "issuedAt": "2026-12-16T20:46:10Z"
+    }
+  ],
+  "status": 1,
+  "errorCode": 0
+}
+```
+</ResponseExample>
